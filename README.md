@@ -42,12 +42,12 @@ VaultSafe is a normal Django app; run it behind TLS with gunicorn. Set these env
 
 | Variable | Required in prod | Dev default | Purpose |
 |----------|------------------|-------------|---------|
-| `DJANGO_SECRET_KEY` | yes | dev-only fallback (`server/vaultsafe/settings.py:12`) | Django secret; generate with `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
+| `DJANGO_SECRET_KEY` | yes | dev-only fallback (`server/vaultsafe/settings.py:11`) | Django secret; generate with `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `DJANGO_DEBUG` | no | `1` | must be `0` in production |
 | `DJANGO_ALLOWED_HOSTS` | no | `localhost,127.0.0.1,[::1]` | comma-separated hostnames |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | no | `http://localhost,http://127.0.0.1` | comma-separated origins |
 
-With `DJANGO_DEBUG=0`, Django enables HSTS, SSL redirect, and secure cookies automatically (`server/vaultsafe/settings.py:111-117`).
+With `DJANGO_DEBUG=0`, Django enables HSTS, SSL redirect, and secure cookies automatically (`server/vaultsafe/settings.py:112-117`).
 
 ```bash
 export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
@@ -68,10 +68,12 @@ cd server && uv run gunicorn vaultsafe.wsgi:application
 
 ```console
 vs init --username alice --url http://127.0.0.1:8000   # one-time setup
+vs unlock                                               # verify master password
 vs add github -t work            # generates & copies a password
 vs get github                    # copies the password
 vs get github --show             # prints it
 vs ls                            # list stored services
+vs ls github                     # filter by service substring
 vs ls --tag work                 # filter by tag
 vs rm github                     # delete (asks for confirmation)
 vs gen 32                        # print a random password
