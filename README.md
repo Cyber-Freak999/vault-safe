@@ -77,8 +77,11 @@ vs ls github                     # filter by service substring
 vs ls --tag work                 # filter by tag
 vs rm github                     # delete (asks for confirmation)
 vs gen 32                        # print a random password
-vs export backup.json            # encrypted backup
+vs export backup.json            # encrypted backup (account KEK)
+vs export backup.json --backup-passphrase  # backup sealed with separate passphrase
 vs import backup.json            # restore / migrate
+vs import backup.json --backup-passphrase  # restore passphrase-sealed backup
+vs rotate                        # rotate master password and re-wrap items
 ```
 
 Config lives at `~/.config/vaultsafe/config.toml` (or `$XDG_CONFIG_HOME/vaultsafe/config.toml`) with `base_url`, `username`, and optional `default_vault`. Run `vs init` to create it.
