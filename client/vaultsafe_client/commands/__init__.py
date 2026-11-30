@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import add, export_cmd, gen, get, import_cmd, init, ls, rm, unlock
+from . import add, export_cmd, gen, get, import_cmd, init, ls, rm, rotate, unlock
 
 _COMMAND_REGISTERS: list[Any] = []
 
@@ -25,4 +25,5 @@ _add_command(import_cmd.register)
 _add_command(init.register)
 _add_command(ls.register)
 _add_command(rm.register)
+_add_command(rotate.register)
 _add_command(unlock.register)
