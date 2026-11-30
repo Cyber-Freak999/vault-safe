@@ -176,3 +176,4 @@ cython_debug/
 # OpenCode session/review artifacts
 project-*-review.json
 .superpowers/
+.worktrees/
