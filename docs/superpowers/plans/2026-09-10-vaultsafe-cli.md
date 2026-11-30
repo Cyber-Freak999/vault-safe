@@ -1,5 +1,7 @@
 # VaultSafe CLI (`vs`) Implementation Plan
 
+> **Status:** Shipped — v1.1.0 + v1.2.0 complete.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship a daily-use `vs` CLI for VaultSafe in two milestones — v1.1.0 (CLI core: init/unlock/add/get/ls/rm/gen) and v1.2.0 (encrypted export/import backup).
