@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from argon2.exceptions import HashingError
 from cryptography.exceptions import InvalidTag
 
 from .client import VaultClient
@@ -121,16 +122,21 @@ def import_bundle(data: bytes, kek: bytes, backup_passphrase: str | None = None)
         raise ExportError("backup is not valid JSON") from exc
     if not isinstance(header, dict):
         raise ExportError("unsupported backup format or version")
-    if header.get("format") != DOC_FORMAT or header.get("version") not in (1, DOC_VERSION):
+    version = header.get("version")
+    if (
+        header.get("format") != DOC_FORMAT
+        or type(version) is not int
+        or version not in (1, DOC_VERSION)
+    ):
         raise ExportError("unsupported backup format or version")
     if "backup_salt" in header:
         if backup_passphrase is None:
             raise ExportError("backup passphrase required")
         try:
             salt = base64.b64decode(header["backup_salt"], validate=True)
-        except (TypeError, ValueError) as exc:
+            sealing_kek = derive_kek(backup_passphrase, salt, DefaultParams)
+        except (TypeError, ValueError, HashingError) as exc:
             raise ExportError("wrong master password or corrupt backup") from exc
-        sealing_kek = derive_kek(backup_passphrase, salt, DefaultParams)
     else:
         sealing_kek = kek
     try:

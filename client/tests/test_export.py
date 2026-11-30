@@ -144,3 +144,37 @@ def test_v1_bundle_without_salt_imports_with_account_kek():
     data = export_bundle(bundle, kek)  # no backup_kek -> account-kek header
     restored = import_bundle(data, kek)
     assert restored.items[0].secrets == {"password": "s3cret"}
+
+
+def test_short_backup_salt_is_mapped_to_export_error():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    salt = b"\x22" * 16
+    data = export_bundle(
+        bundle, kek, backup_kek=derive_kek("p", salt, DefaultParams), backup_salt=salt
+    )
+    header = json.loads(data.decode("utf-8"))
+    header["backup_salt"] = base64.b64encode(b"short").decode("ascii")
+    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+        import_bundle(json.dumps(header).encode("utf-8"), kek, backup_passphrase="p")
+
+
+def test_invalid_backup_salt_is_mapped_to_export_error():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    salt = b"\x22" * 16
+    data = export_bundle(
+        bundle, kek, backup_kek=derive_kek("p", salt, DefaultParams), backup_salt=salt
+    )
+    header = json.loads(data.decode("utf-8"))
+    header["backup_salt"] = "!!!notbase64!!!"
+    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+        import_bundle(json.dumps(header).encode("utf-8"), kek, backup_passphrase="p")
+
+
+def test_non_int_version_rejected():
+    data = export_bundle(Bundle("v", []), CEK)
+    header = json.loads(data.decode("utf-8"))
+    header["version"] = "2"
+    with pytest.raises(ExportError, match="unsupported backup format or version"):
+        import_bundle(json.dumps(header).encode("utf-8"), CEK)
