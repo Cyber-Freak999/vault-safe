@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -15,6 +16,7 @@ from vaultsafe_client.export import (
     export_bundle,
     import_bundle,
 )
+from vaultsafe_client.kdf import DefaultParams, derive_kek
 
 CEK = bytes(range(32))
 
@@ -97,3 +99,48 @@ def test_non_list_items_rejected():
     ).encode("utf-8")
     with pytest.raises(ExportError):
         import_bundle(data, CEK)
+
+
+def test_export_import_with_backup_passphrase_round_trip():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    passphrase = "backup hunter2"
+    salt = b"\x22" * 16
+    data = export_bundle(
+        bundle, kek, backup_kek=derive_kek(passphrase, salt, DefaultParams), backup_salt=salt
+    )
+    header = json.loads(data.decode("utf-8"))
+    assert header["version"] == 2
+    assert header["backup_salt"] == base64.b64encode(salt).decode("ascii")
+    restored = import_bundle(data, kek, backup_passphrase=passphrase)
+    assert restored.items[0].secrets == {"password": "s3cret"}
+
+
+def test_backup_passphrase_required_when_salt_present():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    salt = b"\x22" * 16
+    data = export_bundle(
+        bundle, kek, backup_kek=derive_kek("p", salt, DefaultParams), backup_salt=salt
+    )
+    with pytest.raises(ExportError, match="passphrase required"):
+        import_bundle(data, kek)
+
+
+def test_wrong_backup_passphrase_fails():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    salt = b"\x22" * 16
+    data = export_bundle(
+        bundle, kek, backup_kek=derive_kek("right", salt, DefaultParams), backup_salt=salt
+    )
+    with pytest.raises(ExportError):
+        import_bundle(data, kek, backup_passphrase="wrong")
+
+
+def test_v1_bundle_without_salt_imports_with_account_kek():
+    bundle = Bundle("vault", [BundleItem("svc", [], {"password": "s3cret"})])
+    kek = b"\x11" * 32
+    data = export_bundle(bundle, kek)  # no backup_kek -> account-kek header
+    restored = import_bundle(data, kek)
+    assert restored.items[0].secrets == {"password": "s3cret"}

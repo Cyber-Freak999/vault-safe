@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,9 +10,10 @@ from cryptography.exceptions import InvalidTag
 
 from .client import VaultClient
 from .envelope import Envelope, EnvelopeError, build_envelope, unseal_envelope
+from .kdf import DefaultParams, derive_kek
 
 DOC_FORMAT = "vaultsafe-backup"
-DOC_VERSION = 1
+DOC_VERSION = 2
 
 
 class ExportError(ValueError):
@@ -83,7 +85,15 @@ def collect_bundle(client: VaultClient, vault_id: int, vault_name: str | None = 
     return Bundle(vault_name=vault_name, items=items)
 
 
-def export_bundle(bundle: Bundle, kek: bytes) -> bytes:
+def export_bundle(
+    bundle: Bundle,
+    kek: bytes,
+    backup_kek: bytes | None = None,
+    backup_salt: bytes | None = None,
+) -> bytes:
+    if backup_kek is not None and backup_salt is None:
+        raise ExportError("backup salt required")
+    sealing_kek = backup_kek if backup_kek is not None else kek
     envelope = build_envelope(
         {
             "format": DOC_FORMAT,
@@ -92,24 +102,40 @@ def export_bundle(bundle: Bundle, kek: bytes) -> bytes:
             "vault_name": bundle.vault_name,
             "items": json.dumps([i.to_dict() for i in bundle.items], sort_keys=True),
         },
-        kek,
+        sealing_kek,
     )
-    header = {"format": DOC_FORMAT, "version": DOC_VERSION, "envelope": envelope.to_dict()}
+    header: dict[str, Any] = {
+        "format": DOC_FORMAT,
+        "version": DOC_VERSION,
+        "envelope": envelope.to_dict(),
+    }
+    if backup_kek is not None and backup_salt is not None:
+        header["backup_salt"] = base64.b64encode(backup_salt).decode("ascii")
     return json.dumps(header, sort_keys=True).encode("utf-8")
 
 
-def import_bundle(data: bytes, kek: bytes) -> Bundle:
+def import_bundle(data: bytes, kek: bytes, backup_passphrase: str | None = None) -> Bundle:
     try:
         header = cast(dict[str, Any], json.loads(data.decode("utf-8")))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ExportError("backup is not valid JSON") from exc
     if not isinstance(header, dict):
         raise ExportError("unsupported backup format or version")
-    if header.get("format") != DOC_FORMAT or header.get("version") != DOC_VERSION:
+    if header.get("format") != DOC_FORMAT or header.get("version") not in (1, DOC_VERSION):
         raise ExportError("unsupported backup format or version")
+    if "backup_salt" in header:
+        if backup_passphrase is None:
+            raise ExportError("backup passphrase required")
+        try:
+            salt = base64.b64decode(header["backup_salt"], validate=True)
+        except (TypeError, ValueError) as exc:
+            raise ExportError("wrong master password or corrupt backup") from exc
+        sealing_kek = derive_kek(backup_passphrase, salt, DefaultParams)
+    else:
+        sealing_kek = kek
     try:
         envelope = Envelope.from_dict(cast(dict[str, object], header.get("envelope")))
-        fields = unseal_envelope(envelope, kek)
+        fields = unseal_envelope(envelope, sealing_kek)
     except (EnvelopeError, InvalidTag) as exc:
         raise ExportError("wrong master password or corrupt backup") from exc
     try:
