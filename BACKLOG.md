@@ -11,8 +11,8 @@ Work that has been identified but not yet scheduled. Pick an item, break it into
 
 ## SDD wrap-up
 
-- [ ] Mark `docs/superpowers/plans/2026-09-10-vaultsafe-cli.md` as shipped (status line/heading noting v1.2.0 + shipped).
-- [ ] Confirm `.superpowers/sdd/progress.md` ledger is final (A1–B4 + FINAL rows already recorded).
+- [x] Mark `docs/superpowers/plans/2026-09-10-vaultsafe-cli.md` as shipped (status line/heading noting v1.2.0 + shipped).
+- [x] Confirm `.superpowers/sdd/progress.md` ledger is final (A1–B4 + FINAL rows already recorded).
 
 ## New milestone candidates
 
