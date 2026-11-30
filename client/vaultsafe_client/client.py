@@ -7,6 +7,7 @@ import httpx
 
 from .envelope import Envelope, build_envelope, unseal_envelope
 from .kdf import DefaultParams, KdfParams, derive_kek, derive_verifier, generate_salt
+from .strength import check_strength
 
 
 class VaultApiError(Exception):
@@ -64,6 +65,12 @@ class VaultClient:
         *,
         params: KdfParams = DefaultParams,
     ) -> None:
+        strength = check_strength(password, username)
+        if not strength.ok:
+            raise VaultApiError(
+                "weak_password",
+                "password does not meet strength policy: " + "; ".join(strength.issues),
+            )
         kdf_salt = generate_salt()
         kek = derive_kek(password, kdf_salt, params)
         verifier_salt = generate_salt()

@@ -149,3 +149,17 @@ def test_non_json_success_response_is_mapped():
     with pytest.raises(VaultApiError) as exc:
         client.me()
     assert exc.value.code == "unexpected_response"
+
+
+def test_register_rejects_weak_password():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    client = _make_client(handler)
+    with pytest.raises(VaultApiError) as exc:
+        client.register("alice", "weak")
+    assert exc.value.code == "weak_password"
+    assert calls == []
