@@ -38,3 +38,16 @@ class RegisterSerializer(serializers.Serializer[dict[str, Any]]):
 class LoginSerializer(serializers.Serializer[dict[str, Any]]):
     username = serializers.CharField(max_length=150)
     verifier = serializers.CharField(validators=[_b64_validator])
+
+
+class ChangePasswordSerializer(serializers.Serializer[dict[str, Any]]):
+    kdf_salt = serializers.CharField(validators=[_b64_validator])
+    verifier_salt = serializers.CharField(validators=[_b64_validator])
+    verifier = serializers.CharField(validators=[_b64_validator])
+    kdf_params = serializers.JSONField()
+
+    def validate_kdf_params(self, value: Any) -> Any:
+        for key in ("memory_cost", "iterations", "parallelism", "hash_len"):
+            if not isinstance(value, dict) or key not in value:
+                raise serializers.ValidationError(f"missing '{key}'")
+        return value

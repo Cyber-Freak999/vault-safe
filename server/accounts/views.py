@@ -15,7 +15,12 @@ from common.audit import log_action
 
 from .lockout import lockout_store
 from .models import VaultUserProfile
-from .serializers import LoginSerializer, PreauthSerializer, RegisterSerializer
+from .serializers import (
+    ChangePasswordSerializer,
+    LoginSerializer,
+    PreauthSerializer,
+    RegisterSerializer,
+)
 
 
 class RegisterView(APIView):
@@ -130,3 +135,20 @@ class MeView(APIView):
         user = request.user
         assert user.is_authenticated
         return Response({"username": user.username, "created_at": user.date_joined})
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request: Request) -> Response:
+        assert request.user.is_authenticated
+        serializer = ChangePasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        profile = request.user.profile
+        profile.kdf_salt = base64.b64decode(data["kdf_salt"])
+        profile.verifier_salt = base64.b64decode(data["verifier_salt"])
+        profile.verifier = base64.b64decode(data["verifier"])
+        profile.kdf_params = data["kdf_params"]
+        profile.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)

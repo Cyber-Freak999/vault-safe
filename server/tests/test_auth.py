@@ -138,3 +138,51 @@ def test_login_locks_after_max_failures(api_client, django_db):
     )
     assert res.status_code == 429
     assert res.json()["error"]["code"] == "account_locked"
+
+
+def test_change_password_requires_token(api_client, django_db):
+    res = api_client.post("/api/auth/change-password", {}, format="json")
+    assert res.status_code == 401
+
+
+def test_change_password_updates_profile(api_client, django_db):
+    from accounts.models import VaultUserProfile
+
+    reg = _register_payload()
+    api_client.post("/api/auth/register", reg, format="json")
+    token = api_client.post(
+        "/api/auth/login",
+        {"username": "alice", "verifier": reg["verifier"]},
+        format="json",
+    ).json()["token"]
+    api_client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+    new_salt = b"c" * 16
+    new_verifier_salt = b"d" * 16
+    kek = derive_kek("new password", new_salt, FAST)
+    verifier = derive_verifier(kek, new_verifier_salt, FAST)
+    res = api_client.post(
+        "/api/auth/change-password",
+        {
+            "kdf_salt": _b64(new_salt),
+            "verifier_salt": _b64(new_verifier_salt),
+            "verifier": _b64(verifier),
+            "kdf_params": FAST.to_dict(),
+        },
+        format="json",
+    )
+    assert res.status_code == 204
+
+    profile = VaultUserProfile.objects.get(user__username="alice")
+    assert bytes(profile.kdf_salt) == new_salt
+    assert bytes(profile.verifier_salt) == new_verifier_salt
+    assert bytes(profile.verifier) == verifier
+    assert profile.kdf_params == FAST.to_dict()
+
+    # old verifier no longer valid
+    api_client.credentials()
+    res = api_client.post(
+        "/api/auth/login",
+        {"username": "alice", "verifier": reg["verifier"]},
+        format="json",
+    )
+    assert res.status_code == 400
