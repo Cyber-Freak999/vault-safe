@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,14 +14,24 @@ def register(subparsers: Any) -> None:
     p.add_argument("path", help="backup file path")
     p.add_argument("--overwrite", action="store_true", help="update items that already exist")
     p.add_argument("--vault-name", default=None, help="target vault name override")
+    p.add_argument(
+        "--backup-passphrase",
+        action="store_true",
+        help="prompt for backup passphrase",
+    )
     p.set_defaults(handler=run)
 
 
 def run(args: argparse.Namespace) -> int:
     config = cli.load_config(args.config)
     client = cli.login(config)
+    backup_passphrase = getpass.getpass("Backup passphrase: ") if args.backup_passphrase else None
     try:
-        bundle = export.import_bundle(Path(args.path).read_bytes(), client.current_kek())
+        bundle = export.import_bundle(
+            Path(args.path).read_bytes(),
+            client.current_kek(),
+            backup_passphrase=backup_passphrase,
+        )
     except (export.ExportError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

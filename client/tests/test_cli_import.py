@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 from pathlib import Path
 
 from vaultsafe_client import cli
@@ -41,7 +42,7 @@ def test_run_creates_items(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setattr(
         import_cmd.export,
         "import_bundle",
-        lambda *a: Bundle("personal", [BundleItem("github", ["work"], {"password": "x"})]),
+        lambda *a, **kw: Bundle("personal", [BundleItem("github", ["work"], {"password": "x"})]),
     )
 
     path = tmp_path / "config.toml"
@@ -68,7 +69,7 @@ def test_run_skips_without_overwrite(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setattr(
         import_cmd.export,
         "import_bundle",
-        lambda *a: Bundle("personal", [BundleItem("github", ["work"], {"password": "y"})]),
+        lambda *a, **kw: Bundle("personal", [BundleItem("github", ["work"], {"password": "y"})]),
     )
 
     path = tmp_path / "config.toml"
@@ -95,7 +96,7 @@ def test_run_overwrites(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setattr(
         import_cmd.export,
         "import_bundle",
-        lambda *a: Bundle("personal", [BundleItem("github", ["work"], {"password": "z"})]),
+        lambda *a, **kw: Bundle("personal", [BundleItem("github", ["work"], {"password": "z"})]),
     )
 
     path = tmp_path / "config.toml"
@@ -110,3 +111,29 @@ def test_run_overwrites(tmp_path: Path, monkeypatch, capsys):
     assert import_cmd.run(args) == 0
     assert client.updated == [(9, "github", {"password": "z"}, ["work"])]
     assert "updated" in capsys.readouterr().out
+
+
+def test_import_prompts_backup_passphrase(tmp_path: Path, monkeypatch):
+    captured: dict[str, object] = {}
+    client = FakeClient()
+    monkeypatch.setattr(cli, "login", lambda _cfg: client)
+
+    def fake_import_bundle(data, kek, backup_passphrase=None):
+        captured["passphrase"] = backup_passphrase
+        return Bundle("personal", [BundleItem("github", ["work"], {"password": "x"})])
+
+    monkeypatch.setattr(import_cmd.export, "import_bundle", fake_import_bundle)
+    monkeypatch.setattr(getpass, "getpass", lambda _p: "hunter2")
+
+    config_path = tmp_path / "config.toml"
+    Config(base_url="http://x", username="alice").save(config_path)
+    backup = tmp_path / "backup.json"
+    backup.write_bytes(b"{}")
+
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers()
+    import_cmd.register(sub)
+    args = parser.parse_args(["import", str(backup), "--backup-passphrase"])
+    args.config = config_path
+    assert import_cmd.run(args) == 0
+    assert captured["passphrase"] == "hunter2"
