@@ -4,7 +4,8 @@ import json
 import httpx
 import pytest
 
-from vaultsafe_client.client import VaultApiError, VaultClient
+from vaultsafe_client.client import RotationError, VaultApiError, VaultClient
+from vaultsafe_client.envelope import Envelope, build_envelope, unseal_envelope
 from vaultsafe_client.kdf import DefaultParams, KdfParams, derive_kek
 
 FAST = KdfParams(memory_cost=8, iterations=1, parallelism=1)
@@ -27,6 +28,74 @@ def _make_client(handler) -> VaultClient:
         "http://testserver",
         transport=httpx.MockTransport(handler),
     )
+
+
+def _item(item_id: int, vault_id: int, service: str, secret: dict, kek: bytes) -> dict:
+    return {
+        "id": item_id,
+        "vault": vault_id,
+        "service": service,
+        "tags": [],
+        "envelope": build_envelope(secret, kek).to_dict(),
+    }
+
+
+class _VaultStub:
+    def __init__(
+        self,
+        *,
+        vaults: list[dict] | None = None,
+        items: dict[int, dict] | None = None,
+    ) -> None:
+        self.vaults: list[dict] = vaults or []
+        self.items: dict[int, dict] = items or {}
+        self.calls: list[tuple[str, str]] = []
+        self.patch_attempts: list[int] = []
+        self.patches: list[tuple[int, dict]] = []
+        self.password_changes: list[dict] = []
+        self.password_change_attempted = False
+        self.fail_change_password = False
+        self.fail_rollback_ids: set[int] = set()
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        method, path = request.method, request.url.path
+        self.calls.append((method, path))
+        if path == "/api/auth/preauth":
+            return httpx.Response(200, json=_challenge())
+        if path == "/api/auth/login":
+            return httpx.Response(200, json={"token": "tok123"})
+        if method == "GET" and path == "/api/vaults":
+            return httpx.Response(200, json=self.vaults)
+        if method == "POST" and path == "/api/auth/change-password":
+            self.password_change_attempted = True
+            if self.fail_change_password:
+                return httpx.Response(
+                    500, json={"error": {"code": "internal_error", "message": "boom"}}
+                )
+            self.password_changes.append(json.loads(request.content))
+            return httpx.Response(204)
+        parts = path.strip("/").split("/")
+        if method == "GET" and len(parts) == 4 and parts[:2] == ["api", "vaults"]:
+            vault_id = int(parts[2])
+            return httpx.Response(
+                200,
+                json=[item for item in self.items.values() if item["vault"] == vault_id],
+            )
+        if len(parts) == 3 and parts[:2] == ["api", "items"]:
+            item_id = int(parts[2])
+            if method == "GET":
+                return httpx.Response(200, json=self.items[item_id])
+            if method == "PATCH":
+                body = json.loads(request.content)
+                self.patch_attempts.append(item_id)
+                if item_id in self.fail_rollback_ids and self.password_change_attempted:
+                    return httpx.Response(
+                        500, json={"error": {"code": "internal_error", "message": "patch boom"}}
+                    )
+                self.items[item_id]["envelope"] = body["envelope"]
+                self.patches.append((item_id, body["envelope"]))
+                return httpx.Response(200, json=self.items[item_id])
+        raise AssertionError(f"unexpected {method} {path}")
 
 
 def test_login_sets_token_and_kek():
@@ -174,6 +243,105 @@ def test_change_password_posts_base64_salts_verifier_and_params():
         "verifier": _b64(b"c" * 32),
         "kdf_params": DefaultParams.to_dict(),
     }
+
+
+def test_rotate_master_password_rewraps_and_changes_verifier():
+    old_kek = derive_kek("master", b"a" * 16, FAST)
+    secrets = {7: {"password": "s3cret"}, 9: {"password": "work"}}
+    stub = _VaultStub(
+        vaults=[{"id": 1, "name": "personal"}, {"id": 2, "name": "work"}],
+        items={
+            7: _item(7, 1, "github", secrets[7], old_kek),
+            9: _item(9, 2, "wiki", secrets[9], old_kek),
+        },
+    )
+    client = _make_client(stub.handler)
+    client.login("alice", "master")
+
+    client.rotate_master_password("NewP@ssword1234", params=FAST)
+
+    assert len(stub.password_changes) == 1
+    payload = stub.password_changes[0]
+    assert payload["kdf_params"] == FAST.to_dict()
+    new_kek = derive_kek("NewP@ssword1234", base64.b64decode(payload["kdf_salt"]), FAST)
+    assert len(stub.patches) == 2
+    for item_id, envelope in stub.patches:
+        assert unseal_envelope(Envelope.from_dict(envelope), new_kek) == secrets[item_id]
+    assert client.get_secret(7) == secrets[7]
+    assert client.get_secret(9) == secrets[9]
+
+
+def test_rotate_with_no_items_still_changes_verifier():
+    stub = _VaultStub()
+    client = _make_client(stub.handler)
+    client.login("alice", "master")
+
+    client.rotate_master_password("NewP@ssword1234", params=FAST)
+
+    assert len(stub.password_changes) == 1
+    assert stub.patches == []
+
+
+def test_rotate_verifier_failure_restores_old_kek():
+    old_kek = derive_kek("master", b"a" * 16, FAST)
+    secrets = {7: {"password": "s3cret"}, 9: {"password": "work"}}
+    stub = _VaultStub(
+        vaults=[{"id": 1, "name": "personal"}, {"id": 2, "name": "work"}],
+        items={
+            7: _item(7, 1, "github", secrets[7], old_kek),
+            9: _item(9, 2, "wiki", secrets[9], old_kek),
+        },
+    )
+    stub.fail_change_password = True
+    client = _make_client(stub.handler)
+    client.login("alice", "master")
+
+    with pytest.raises(RotationError) as exc:
+        client.rotate_master_password("NewP@ssword1234", params=FAST)
+
+    assert exc.value.rollback_failed is False
+    assert len(stub.patches) == 4
+    for item_id in (7, 9):
+        stored = Envelope.from_dict(stub.items[item_id]["envelope"])
+        assert unseal_envelope(stored, old_kek) == secrets[item_id]
+    assert client.get_secret(7) == secrets[7]
+    assert client.get_secret(9) == secrets[9]
+
+
+def test_rotate_rollback_failure_is_reported():
+    old_kek = derive_kek("master", b"a" * 16, FAST)
+    secrets = {7: {"password": "s3cret"}, 9: {"password": "work"}}
+    stub = _VaultStub(
+        vaults=[{"id": 1, "name": "personal"}, {"id": 2, "name": "work"}],
+        items={
+            7: _item(7, 1, "github", secrets[7], old_kek),
+            9: _item(9, 2, "wiki", secrets[9], old_kek),
+        },
+    )
+    stub.fail_change_password = True
+    stub.fail_rollback_ids = {7}
+    client = _make_client(stub.handler)
+    client.login("alice", "master")
+
+    with pytest.raises(RotationError) as exc:
+        client.rotate_master_password("NewP@ssword1234", params=FAST)
+
+    assert exc.value.rollback_failed is True
+    assert "rollback failed" in str(exc.value)
+    assert stub.patch_attempts == [7, 9, 7, 9]
+    stored = Envelope.from_dict(stub.items[9]["envelope"])
+    assert unseal_envelope(stored, old_kek) == secrets[9]
+
+
+def test_rotate_before_login_raises_not_unlocked():
+    stub = _VaultStub()
+    client = _make_client(stub.handler)
+
+    with pytest.raises(VaultApiError) as exc:
+        client.rotate_master_password("NewP@ssword1234", params=FAST)
+
+    assert exc.value.code == "not_unlocked"
+    assert stub.calls == []
 
 
 def test_register_rejects_weak_password():
