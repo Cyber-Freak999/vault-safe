@@ -42,6 +42,13 @@ class VaultApiError(Exception):
         )
 
 
+class RotationError(Exception):
+    def __init__(self, message: str, *, rollback_failed: bool) -> None:
+        super().__init__(message)
+        self.message = message
+        self.rollback_failed = rollback_failed
+
+
 class VaultClient:
     def __init__(
         self,
@@ -133,6 +140,46 @@ class VaultClient:
                 "kdf_params": kdf_params.to_dict(),
             },
         )
+
+    def rotate_master_password(
+        self, new_password: str, *, params: KdfParams = DefaultParams
+    ) -> None:
+        old_kek = self._require_unlocked()
+        kdf_salt = generate_salt()
+        new_kek = derive_kek(new_password, kdf_salt, params)
+        verifier_salt = generate_salt()
+        verifier = derive_verifier(new_kek, verifier_salt, params)
+
+        plaintext: dict[int, dict[str, str]] = {}
+        for vault in self.list_vaults():
+            for item in self.list_items(int(vault["id"])):
+                item_id = int(item["id"])
+                plaintext[item_id] = self.get_secret(item_id)
+
+        self._kek = new_kek
+        try:
+            for item_id, secrets in plaintext.items():
+                self.update_item(item_id, secret_fields=secrets)
+            self.change_password(
+                kdf_salt=kdf_salt,
+                verifier_salt=verifier_salt,
+                verifier=verifier,
+                kdf_params=params,
+            )
+        except Exception as exc:
+            self._kek = old_kek
+            rollback_failed = False
+            for item_id, secrets in plaintext.items():
+                try:
+                    self.update_item(item_id, secret_fields=secrets)
+                except Exception:
+                    rollback_failed = True
+            message = (
+                "rollback failed after rotation error; some items may require re-rotation"
+                if rollback_failed
+                else "rotation failed; restored old password; no changes made"
+            )
+            raise RotationError(message, rollback_failed=rollback_failed) from exc
 
     def me(self) -> dict[str, Any]:
         return cast(dict[str, Any], self._request("GET", "/api/me"))
