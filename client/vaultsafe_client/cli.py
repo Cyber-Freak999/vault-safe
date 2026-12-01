@@ -1,17 +1,26 @@
 from __future__ import annotations
 
 import getpass
+import sys
 from pathlib import Path
 from typing import Any
 
 from .client import VaultClient
 from .config import Config, ConfigError, default_config_path
+from .strength import check_strength
 
 MASTER_PROMPT = "Master password: "
 
 
 def load_config(path: Path | None = None) -> Config:
     return Config.load(path or default_config_path())
+
+
+def require_strong_password(password: str, username: str) -> bool:
+    result = check_strength(password, username)
+    for issue in result.issues:
+        print(f"error: {issue}", file=sys.stderr)
+    return result.ok
 
 
 def login(config: Config) -> VaultClient:
