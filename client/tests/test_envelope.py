@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 from cryptography.exceptions import InvalidTag
 
@@ -62,6 +64,23 @@ def test_malformed_envelope_rejected():
         Envelope.from_dict({})
     with pytest.raises(EnvelopeError):
         Envelope.from_dict({"version": 1, "nonce_c": "!!!"})
+
+
+@pytest.mark.parametrize("field", ["nonce_c", "nonce_k"])
+@pytest.mark.parametrize("length", [0, 11, 13])
+def test_from_dict_rejects_nonce_with_invalid_length(field: str, length: int):
+    data = build_envelope({"password": "x"}, KEK).to_dict()
+    data[field] = base64.b64encode(b"x" * length).decode("ascii")
+    with pytest.raises(EnvelopeError, match="envelope has invalid nonce length"):
+        Envelope.from_dict(data)
+
+
+@pytest.mark.parametrize("field", ["nonce_c", "nonce_k", "ciphertext", "wrapped_key"])
+def test_from_dict_rejects_non_string_fields(field: str):
+    data = build_envelope({"password": "x"}, KEK).to_dict()
+    data[field] = 123
+    with pytest.raises(EnvelopeError, match="envelope contains invalid base64"):
+        Envelope.from_dict(data)
 
 
 def test_serialized_dict_has_no_plaintext():

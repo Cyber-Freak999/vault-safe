@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 from pathlib import Path
 
 from vaultsafe_client import cli
 from vaultsafe_client.commands import import_cmd
 from vaultsafe_client.config import Config
-from vaultsafe_client.export import Bundle, BundleItem
+from vaultsafe_client.export import Bundle, BundleItem, export_bundle
 
 
 class FakeClient:
@@ -111,6 +112,29 @@ def test_run_overwrites(tmp_path: Path, monkeypatch, capsys):
     assert import_cmd.run(args) == 0
     assert client.updated == [(9, "github", {"password": "z"}, ["work"])]
     assert "updated" in capsys.readouterr().out
+
+
+def test_corrupt_nonce_exits_cleanly(tmp_path: Path, monkeypatch, capsys):
+    client = FakeClient()
+    monkeypatch.setattr(cli, "login", lambda _cfg: client)
+
+    bundle = export_bundle(Bundle("personal", []), client.current_kek())
+    header = json.loads(bundle.decode("utf-8"))
+    header["envelope"]["nonce_c"] = ""
+
+    config_path = tmp_path / "config.toml"
+    Config(base_url="http://x", username="alice").save(config_path)
+    backup = tmp_path / "backup.json"
+    backup.write_text(json.dumps(header))
+
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers()
+    import_cmd.register(sub)
+    args = parser.parse_args(["import", str(backup)])
+    args.config = config_path
+
+    assert import_cmd.run(args) == 1
+    assert "wrong master password or corrupt backup" in capsys.readouterr().err
 
 
 def test_import_prompts_backup_passphrase(tmp_path: Path, monkeypatch):

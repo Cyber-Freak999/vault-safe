@@ -151,4 +151,5 @@ class ChangePasswordView(APIView):
         profile.verifier = base64.b64decode(data["verifier"])
         profile.kdf_params = data["kdf_params"]
         profile.save()
+        log_action(request.user, "change_password", request=request)
         return Response(status=status.HTTP_204_NO_CONTENT)

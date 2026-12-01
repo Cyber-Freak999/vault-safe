@@ -45,7 +45,7 @@ class Envelope:
         if version != ENVELOPE_VERSION:
             raise UnsupportedEnvelopeVersion(f"unsupported envelope version: {version!r}")
         try:
-            return cls(
+            envelope = cls(
                 version=ENVELOPE_VERSION,
                 nonce_c=base64.b64decode(cast(str, data["nonce_c"]), validate=True),
                 ciphertext=base64.b64decode(cast(str, data["ciphertext"]), validate=True),
@@ -54,8 +54,11 @@ class Envelope:
             )
         except KeyError as exc:
             raise EnvelopeError(f"missing envelope field: {exc.args[0]}") from exc
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise EnvelopeError("envelope contains invalid base64") from exc
+        if len(envelope.nonce_c) != _NONCE_BYTES or len(envelope.nonce_k) != _NONCE_BYTES:
+            raise EnvelopeError("envelope has invalid nonce length")
+        return envelope
 
 
 def build_envelope(secret_fields: dict[str, str], kek: bytes) -> Envelope:

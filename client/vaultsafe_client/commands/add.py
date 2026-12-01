@@ -6,6 +6,7 @@ import sys
 from typing import Any
 
 from .. import cli, clipboard, generator
+from ..strength import check_strength
 
 
 def register(subparsers: Any) -> None:
@@ -26,6 +27,11 @@ def run(args: argparse.Namespace) -> int:
         confirm = getpass.getpass("Confirm: ")
         if password != confirm:
             print("error: passwords do not match", file=sys.stderr)
+            return 1
+        result = check_strength(password, config.username)
+        if not result.ok:
+            for issue in result.issues:
+                print(f"error: {issue}", file=sys.stderr)
             return 1
     else:
         password = generator.generate_password()

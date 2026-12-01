@@ -92,8 +92,8 @@ def export_bundle(
     backup_kek: bytes | None = None,
     backup_salt: bytes | None = None,
 ) -> bytes:
-    if backup_kek is not None and backup_salt is None:
-        raise ExportError("backup salt required")
+    if (backup_kek is None) != (backup_salt is None):
+        raise ExportError("backup kek and salt must be provided together")
     sealing_kek = backup_kek if backup_kek is not None else kek
     envelope = build_envelope(
         {
@@ -129,21 +129,27 @@ def import_bundle(data: bytes, kek: bytes, backup_passphrase: str | None = None)
         or version not in (1, DOC_VERSION)
     ):
         raise ExportError("unsupported backup format or version")
-    if "backup_salt" in header:
+    backup_sealed = "backup_salt" in header
+    seal_error = (
+        "wrong backup passphrase or corrupt backup"
+        if backup_sealed
+        else "wrong master password or corrupt backup"
+    )
+    if backup_sealed:
         if backup_passphrase is None:
             raise ExportError("backup passphrase required")
         try:
             salt = base64.b64decode(header["backup_salt"], validate=True)
             sealing_kek = derive_kek(backup_passphrase, salt, DefaultParams)
         except (TypeError, ValueError, HashingError) as exc:
-            raise ExportError("wrong master password or corrupt backup") from exc
+            raise ExportError(seal_error) from exc
     else:
         sealing_kek = kek
     try:
         envelope = Envelope.from_dict(cast(dict[str, object], header.get("envelope")))
         fields = unseal_envelope(envelope, sealing_kek)
-    except (EnvelopeError, InvalidTag) as exc:
-        raise ExportError("wrong master password or corrupt backup") from exc
+    except (EnvelopeError, InvalidTag, ValueError) as exc:
+        raise ExportError(seal_error) from exc
     try:
         payload = json.loads(fields["items"])
         if not isinstance(payload, list) or not all(isinstance(entry, dict) for entry in payload):

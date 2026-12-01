@@ -14,15 +14,16 @@ Work that has been identified but not yet scheduled. Pick an item, break it into
 - [x] Mark `docs/superpowers/plans/2026-09-10-vaultsafe-cli.md` as shipped (status line/heading noting v1.2.0 + shipped).
 - [x] Confirm `.superpowers/sdd/progress.md` ledger is final (A1–B4 + FINAL rows already recorded).
 
-## New milestone candidates
+## v1.3.0 — shipped
 
-Ideas for a future release (scope and pick before planning). Refined scope for v1.3.0 is documented in
-`docs/superpowers/plans/2026-11-30-vaultsafe-v130-scope.md`. Items are left unchecked — not implemented yet.
+Refined scope: `docs/superpowers/plans/2026-11-30-vaultsafe-v130-scope.md`; implementation plan:
+`docs/superpowers/plans/2026-11-30-vaultsafe-v130-security-hardening.md`.
 
-- [ ] Vault key rotation / `vs rotate` command — SCOPED for v1.3.0: master-password rotation only (new KEK + new salt, re-wrap every DEK across all vaults/items, new authenticated `POST /api/auth/change-password` server endpoint). Envelope version stays 1. Out of scope: per-item DEK rotation without a password change, key versioning, multi-device re-wrap, rollback on interrupted rotation.
-- [ ] Backup encryption hardening — SCOPED for v1.3.0: optional separate backup passphrase (Argon2id-derived backup KEK, random salt + `DOC_VERSION → 2` in the backup header) for `vs export`/`vs import`; account-KEK behavior preserved as the default and remains importable (backward compatible). Pure client change; no server changes.
+- [x] Vault key rotation / `vs rotate` command — SHIPPED in v1.3.0: master-password rotation (new KEK + new salt, re-wrap every DEK across all vaults/items, new authenticated `POST /api/auth/change-password` endpoint). Failed rotations roll back to the old KEK. Envelope version stays 1. Out of scope: per-item DEK rotation without a password change, key versioning, multi-device re-wrap.
+- [x] Backup encryption hardening — SHIPPED in v1.3.0: optional separate backup passphrase (Argon2id-derived backup KEK, random salt + `DOC_VERSION → 2`) for `vs export`/`vs import`; account-KEK behavior preserved as the default and remains importable (backward compatible).
+- [x] Client-side password strength policy — SHIPPED in v1.3.0: small stdlib checker wired into registration, `vs add --ask`, and `vs rotate`.
 - [ ] Server TLS for remote vault access — DEFERRED to v1.4.0: TLS is deployment/ops (cert issuance, reverse proxy, `runserver --certificate`); httpx already supports `https://` base URLs and Django dev server supports TLS flags. Handle as a docs-only production-checklist item now.
-- [ ] Other v1.3.0 ideas — client-side password strength policy (INCLUDE v1.3.0, small stdlib checker wired into register/add/rotate); OS keyring KEK caching (DEFER to v1.4.0, requires a `keyring` dependency decision).
+- [ ] OS keyring KEK caching — DEFERRED to v1.4.0: requires a `keyring` dependency decision.
 
 ## Housekeeping
 

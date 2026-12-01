@@ -57,7 +57,25 @@ def test_run_ask_prompts_and_creates(tmp_path: Path, monkeypatch, capsys):
 
     monkeypatch.setattr(cli, "login", lambda _cfg: FakeClient())
     monkeypatch.setattr(cli, "resolve_vault", lambda *a, **k: 1)
-    monkeypatch.setattr(add.getpass, "getpass", lambda _p: "s3cret!")
+    monkeypatch.setattr(add.getpass, "getpass", lambda _p: "StrongP@ss1234")
     args = _basic_args(tmp_path, ask=True)
     assert add.run(args) == 0
-    assert created["secret"] == {"password": "s3cret!"}
+    assert created["secret"] == {"password": "StrongP@ss1234"}
+
+
+def test_run_ask_rejects_weak_password(tmp_path: Path, monkeypatch, capsys):
+    created: dict[str, object] = {}
+
+    class FakeClient:
+        def create_item(self, vault_id, service, secret_fields, tags) -> dict:
+            created.update(secret=secret_fields)
+            return {"id": 3}
+
+    monkeypatch.setattr(cli, "login", lambda _cfg: FakeClient())
+    monkeypatch.setattr(cli, "resolve_vault", lambda *a, **k: 1)
+    monkeypatch.setattr(add.getpass, "getpass", lambda _p: "s3cret!")
+    args = _basic_args(tmp_path, ask=True)
+
+    assert add.run(args) == 1
+    assert created == {}
+    assert "error: password too short (minimum 12 characters)" in capsys.readouterr().err

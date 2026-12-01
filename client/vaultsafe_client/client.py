@@ -115,6 +115,25 @@ class VaultClient:
         self._token = None
         self._kek = None
 
+    def change_password(
+        self,
+        *,
+        kdf_salt: bytes,
+        verifier_salt: bytes,
+        verifier: bytes,
+        kdf_params: KdfParams,
+    ) -> None:
+        self._request(
+            "POST",
+            "/api/auth/change-password",
+            json={
+                "kdf_salt": base64.b64encode(kdf_salt).decode("ascii"),
+                "verifier_salt": base64.b64encode(verifier_salt).decode("ascii"),
+                "verifier": base64.b64encode(verifier).decode("ascii"),
+                "kdf_params": kdf_params.to_dict(),
+            },
+        )
+
     def me(self) -> dict[str, Any]:
         return cast(dict[str, Any], self._request("GET", "/api/me"))
 

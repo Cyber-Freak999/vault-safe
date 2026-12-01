@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from vaultsafe_client.client import VaultApiError, VaultClient
-from vaultsafe_client.kdf import KdfParams, derive_kek
+from vaultsafe_client.kdf import DefaultParams, KdfParams, derive_kek
 
 FAST = KdfParams(memory_cost=8, iterations=1, parallelism=1)
 
@@ -149,6 +149,31 @@ def test_non_json_success_response_is_mapped():
     with pytest.raises(VaultApiError) as exc:
         client.me()
     assert exc.value.code == "unexpected_response"
+
+
+def test_change_password_posts_base64_salts_verifier_and_params():
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/api/auth/change-password"
+        seen.update(json.loads(request.content))
+        return httpx.Response(204)
+
+    client = _make_client(handler)
+    client.change_password(
+        kdf_salt=b"a" * 16,
+        verifier_salt=b"b" * 16,
+        verifier=b"c" * 32,
+        kdf_params=DefaultParams,
+    )
+
+    assert seen == {
+        "kdf_salt": _b64(b"a" * 16),
+        "verifier_salt": _b64(b"b" * 16),
+        "verifier": _b64(b"c" * 32),
+        "kdf_params": DefaultParams.to_dict(),
+    }
 
 
 def test_register_rejects_weak_password():

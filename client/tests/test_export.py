@@ -38,11 +38,44 @@ def test_wrong_kek_rejected():
         import_bundle(data, bytes(range(32, 64)))
 
 
+def test_export_requires_backup_kek_and_salt_together():
+    salt = b"\x22" * 16
+    with pytest.raises(ExportError, match="backup kek and salt must be provided together"):
+        export_bundle(Bundle("v", []), CEK, backup_salt=salt)
+    with pytest.raises(ExportError, match="backup kek and salt must be provided together"):
+        export_bundle(Bundle("v", []), CEK, backup_kek=derive_kek("p", salt, DefaultParams))
+
+
+def test_wrong_master_password_message_retained_for_saltless_bundle():
+    data = export_bundle(Bundle("v", []), CEK)
+    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+        import_bundle(data, bytes(range(32, 64)))
+
+
+def test_empty_nonce_is_mapped_to_export_error():
+    data = export_bundle(Bundle("v", []), CEK)
+    header = json.loads(data.decode("utf-8"))
+    header["envelope"]["nonce_c"] = ""
+    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+        import_bundle(json.dumps(header).encode("utf-8"), CEK)
+
+
 def test_tampered_rejected():
     data = bytearray(export_bundle(Bundle("v", [BundleItem("x", [], {"p": "y"})]), CEK))
     data[40] ^= 0xFF
     with pytest.raises(ExportError):
         import_bundle(bytes(data), CEK)
+
+
+def test_crypto_value_error_is_mapped_to_export_error(monkeypatch):
+    data = export_bundle(Bundle("v", []), CEK)
+
+    def raise_crypto_value_error(envelope, kek):
+        raise ValueError("simulated crypto failure")
+
+    monkeypatch.setattr("vaultsafe_client.export.unseal_envelope", raise_crypto_value_error)
+    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+        import_bundle(data, CEK)
 
 
 def test_garbage_json_rejected():
@@ -134,7 +167,7 @@ def test_wrong_backup_passphrase_fails():
     data = export_bundle(
         bundle, kek, backup_kek=derive_kek("right", salt, DefaultParams), backup_salt=salt
     )
-    with pytest.raises(ExportError):
+    with pytest.raises(ExportError, match="wrong backup passphrase or corrupt backup"):
         import_bundle(data, kek, backup_passphrase="wrong")
 
 
@@ -155,7 +188,7 @@ def test_short_backup_salt_is_mapped_to_export_error():
     )
     header = json.loads(data.decode("utf-8"))
     header["backup_salt"] = base64.b64encode(b"short").decode("ascii")
-    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+    with pytest.raises(ExportError, match="wrong backup passphrase or corrupt backup"):
         import_bundle(json.dumps(header).encode("utf-8"), kek, backup_passphrase="p")
 
 
@@ -168,7 +201,7 @@ def test_invalid_backup_salt_is_mapped_to_export_error():
     )
     header = json.loads(data.decode("utf-8"))
     header["backup_salt"] = "!!!notbase64!!!"
-    with pytest.raises(ExportError, match="wrong master password or corrupt backup"):
+    with pytest.raises(ExportError, match="wrong backup passphrase or corrupt backup"):
         import_bundle(json.dumps(header).encode("utf-8"), kek, backup_passphrase="p")
 
 

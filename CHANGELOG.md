@@ -6,10 +6,14 @@ All notable changes follow Conventional Commits.
 
 ### Added
 
-- Client-side password strength policy (length, character variety, username match, trivial/repeat checks) enforced before KEK derivation/network calls; wired into registration and `vs rotate`.
+- Client-side password strength policy (length, character variety, username match, trivial/repeat checks) enforced before KEK derivation/network calls; wired into registration, `vs add --ask`, and `vs rotate`.
 - `vs export --backup-passphrase` / `vs import --backup-passphrase`: optional backup passphrase derives a separate Argon2id backup KEK (DOC_VERSION 2, backward compatible with v1 account-KEK bundles).
-- `POST /api/auth/change-password` authenticated endpoint for verifier/KDF rotation.
-- `vs rotate`: master-password rotation that re-wraps vault item envelopes under a new KEK, then rotates the server verifier (old password remains valid until verifier rotation completes).
+- `POST /api/auth/change-password` authenticated endpoint for verifier/KDF rotation, with bounded KDF-parameter validation and an audit entry.
+- `vs rotate`: master-password rotation that re-wraps every item envelope across all vaults under a new KEK, then rotates the server verifier. Failed rotations restore the old KEK; the old password remains valid until verifier rotation completes.
+
+### Fixed
+
+- Corrupt backup headers and wrong backup passphrases now produce clear `error:` messages instead of tracebacks; backup KEK and salt must be supplied together.
 
 ## [1.2.0] - encrypted backup
 
